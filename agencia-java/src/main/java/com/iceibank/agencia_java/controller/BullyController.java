@@ -40,7 +40,6 @@ public class BullyController {
 
     @GetMapping("/lider")
     public Map<String, Object> lider() {
-        // LinkedHashMap em vez de Map.of, porque liderAtual pode ser null
         Map<String, Object> resposta = new LinkedHashMap<>();
         resposta.put("idAgencia", agenciaConfig.getIdAgencia());
         resposta.put("liderAtual", bullyService.obterLiderAtual());
