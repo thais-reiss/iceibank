@@ -1,14 +1,18 @@
 ﻿# Node
 node_modules/
-agencia/data/*.jsonl
+agencia/data/
+serverless/build/
+
+# Segredos
+.env
 
 # Sistema
 Thumbs.db
 desktop.ini
 
-#Java
-*.class 
+# Java
+*.class
 agencia-java/target/
-agencia-java/data/*.jsonl
+agencia-java/data/
 
 .vscode
