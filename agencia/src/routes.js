@@ -1,30 +1,28 @@
 import express from 'express';
+import autenticacaoInterna from './middlewares/autenticacaoInterna.js';
 
-function criarRotas({ contas, bully, idAgencia }) {
-  const router = express.Router();
+function criarRotas({ contas, transferencias, protocolo }) {
+  const r = express.Router();
 
-  router.post('/contas', contas.criar);
-  router.get('/contas/:id', contas.obter);
-  router.post('/contas/:id/depositar', contas.depositar);
-  router.post('/contas/:id/sacar', contas.sacar);
+  // Rotas públicas (clientes e app Flutter). GET /bully/lider continua público
+  // para o app descobrir o líder sem precisar do segredo interno.
+  r.post('/contas', contas.criar);
+  r.get('/contas/:id', contas.obter);
+  r.post('/contas/:id/depositar', contas.depositar);
+  r.post('/contas/:id/sacar', contas.sacar);
+  r.post('/transferencias', transferencias.transferir);
+  r.get('/bully/lider', protocolo.lider);
 
-  router.post('/bully/eleicao', (req, res) => {
-    const { origemId, vetorEnvio } = req.body;
-    bully.receberEleicao(origemId, vetorEnvio);
-    res.sendStatus(200);
-  });
+  // Rotas internas: só com o token compartilhado entre agências.
+  r.post('/bully/eleicao', autenticacaoInterna, protocolo.eleicao);
+  r.post('/bully/coordenador', autenticacaoInterna, protocolo.coordenadorAnunciado);
+  r.post('/2pc/coordenar', autenticacaoInterna, transferencias.coordenarARequisicao);
+  r.post('/2pc/preparar', autenticacaoInterna, protocolo.preparar);
+  r.post('/2pc/decidir', autenticacaoInterna, protocolo.decidir);
+  r.get('/2pc/status/:txId', autenticacaoInterna, protocolo.status);
+  r.get('/2pc/transacoes', autenticacaoInterna, protocolo.transacoes);
 
-  router.post('/bully/coordenador', (req, res) => {
-    const { liderId, vetorEnvio } = req.body;
-    bully.receberCoordenador(liderId, vetorEnvio);
-    res.sendStatus(200);
-  });
-
-  router.get('/bully/lider', (req, res) => {
-    res.json({ idAgencia, liderAtual: bully.obterLiderAtual() });
-  });
-
-  return router;
+  return r;
 }
 
 export default criarRotas;
