@@ -260,3 +260,23 @@ Sim, porque se a agência 0 registrou um depósito com [5,0,0] e depois reinicio
 **4. O token interno é um segredo compartilhado: qualquer agência (ou quem o descobrir) pode chamar qualquer rota interna de qualquer outra. Quais são os limites dessa proteção? O que seria mais robusto (ex.: TLS mútuo, rede privada)?**
 
 Nesse caso, o token está provando apenas que chama conhece o segredo,e não qual agência está chamando. Assim uma agência pode se passar por outra, anunciando a si mesma como coordenadora ou enviando uma decisão de 2PC como se fosse a líder, por exemplo. Além disso, ele viaja por HTTP sem criptografia e pode ser lido na rede, e nunca expira, o que é arriscado porque se alguém descobrir o segredo consegue chamar todas as rotas internas. Seria mais robusto usar TLS mútuo, em que cada agência tem seu próprio certificado, a comunicação é criptografada e cada lado comprova sua identidade.
+
+## Parte B
+
+**1. Por que o participante grava a promessa em disco antes de responder SIM? Descreva o que poderia dar errado se gravasse depois.**
+
+Porque se o participante respondesse SIM antes de gravar e caísse logo em seguida, o coordenador receberia o SIM e poderia decidir COMMIT, mas o participante voltaria sem nenhum registro da transação nem da reserva. Assim, esse participante não realizaria o débito enquanto a outra agência realizaria o crédito, resultando em uma inconsistência. Além disso, sem a reserva, o dinheiro prometido poderia ser gasto em outro saque.
+
+**2. O que significa a operação ser idempotente aqui? Por que a rede torna isso obrigatório, e não opcional?**
+
+Significa que não faz diferença receber a mesma mensagem uma ou várias vezes, o resultado permanece o mesmo. No teste que eu fiz, enviei o preparar duas vezes e a reserva continuou 100, e não 200. Enviei o COMMIT duas vezes e o saldo foi de 1000 para 900 uma só vez. Isso é obrigatório porque, na rede, quem envia uma mensagem e não recebe resposta não sabe se a mensagem se perdeu ou se chegou e a resposta é que se perdeu. A única forma de garantir a entrega é reenviar, e sem idempotência cada reenvio poderia reservar, debitar ou creditar o valor de novo, fazendo o sistema ter valores errados.
+
+**3. Por que o participante, depois de votar SIM, não pode decidir sozinho abortar (por exemplo, por timeout), mesmo que o coordenador esteja demorando?**
+
+Porque só pelo timeout ter vencido o participante não tem como saber se o coordenador caiu ou não. Assim, ele não sabe se o coordenador já decidiu ou não. Nesse caso, se todos votaram SIM, o coordenador pode já ter decidido COMMIT, e a outra agência pode já ter aplicado o crédito, por exemplo. Se o participante do débito abortasse por conta própria, o crédito aconteceria sem o débito, e o sistema ficaria inconsistente. Da mesma forma, se fosse o participante do crédito a abortar sozinho, o débito aconteceria sem o crédito. Por isso, ele precisa continuar perguntando ao coordenador até obter a decisão, mesmo que o valor fique reservado enquanto isso.
+
+**4. Por que o débito reserva o valor na fase 1 em vez de simplesmente debitar? O que poderia acontecer com duas transferências simultâneas da mesma conta sem a reserva?**
+
+Porque, na fase 1, a transferência ainda não foi decidida e pode ser abortada. Se o participante debitasse o valor já na votação, um ABORT o obrigaria a devolver o dinheiro, e, até essa devolução, a conta mostraria um saldo menor do que o real. Com a reserva, o saldo não muda durante a votação, pois o valor só fica separado, sem poder ser usado por outra operação. Sem a reserva, duas transferências simultâneas poderiam usar o mesmo dinheiro. Por exemplo, em uma conta com saldo de 500, chegam ao mesmo tempo duas transferências de 300. Na votação, cada uma confere o saldo, vê 500 e vota SIM. Depois dos dois COMMITs, a conta ficaria com 500 - 300 - 300 = -100. Com a reserva, a primeira transferência reserva 300, e o saldo disponível cai para 200. Quando a segunda confere, vê só 200 disponíveis, menos do que os 300 pedidos, e vota NAO.
+
+
