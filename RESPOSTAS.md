@@ -240,3 +240,23 @@ O app já consulta o /bully/lider a cada 3 segundos para o painel de liderança.
 Se a líder mudou, o app registra a troca em uma lista, com a líder anterior, a nova líder e o horário em que a mudança foi observada.
 O painel da tela principal ganhou o botão "Ver histórico de líderes", que abre uma tela com a líder atual e a lista de trocas, da mais recente para a mais antiga. Essa tela se atualiza sozinha quando uma nova troca acontece.
 Uma limitação dessa escolha é que o histórico reflete apenas o que o app observou enquanto estava aberto, porque ele fica em memória, recomeça quando o app é fechado e não registra trocas que aconteceram com o app em segundo plano.
+
+# Respostas Sprint 4
+
+## Parte A
+
+**1. Por que o arquivo é gravado em um temporário e depois renomeado, em vez de sobrescrever o arquivo definitivo diretamente? O que poderia ficar no disco se a agência caísse no meio de uma escrita direta?**
+
+Porque, ao abrir o arquivo para escrita, o conteúdo antigo é apagado antes de o novo ser gravado. Se a agência caísse no meio da escrita, o disco ficaria com um arquivo vazio ou com um JSON pela metade, e na próxima vez que ela subisse ela não conseguiria carregar as contas nem as transações. Com o temporário, o arquivo definitivo continua intacto durante a escrita. O fsync garante que os dados foram para o disco, e o rename, que é atômico, troca as versões de uma vez só. Assim, o arquivo sempre tem a versão antiga inteira ou a nova inteira. 
+
+**2. Se você removesse o volume do docker-compose.yml e recriasse os containers (docker compose down seguido de up), o que aconteceria com as contas? E se, no meio de uma transação 2PC, um participante perdesse o disco dessa forma: o que ele "esqueceria" e que problema isso causaria ao protocolo?**
+
+As contas seriam perdidas, porque o arquivo de estado ficaria no disco do próprio container, e o down remove os containers. No up, os containers novos subiriam vazios. Assim, no meio de um 2PC, o participante que votou SIM esqueceria a reserva e o próprio voto. Se o coordenador decidisse COMMIT, a agência do débito não teria mais o dinheiro reservado, mas a outra agência aplicaria o crédito. O resultado seria dinheiro creditado sem ter sido debitado, a inconsistência que o 2PC deve impedir.
+
+**3. O relógio vetorial (Sprint 2) não foi persistido: ao reiniciar, a agência volta a contar de [0,0,0]. Isso pode violar a causalidade registrada nos logs? Descreva um cenário concreto e proponha uma correção simples.**
+
+Sim, porque se a agência 0 registrou um depósito com [5,0,0] e depois reiniciou, o primeiro evento após o reinício é registrado com [1,0,0]. Como [1,0,0] é menor que [5,0,0], o log indica que esse evento aconteceu antes do depósito, quando na verdade aconteceu depois. Uma correção simples seria ao iniciar, ler o último evento do próprio log e continuar o relógio a partir dele. Para isso funcionar em containers, o log também precisaria ficar no volume.
+
+**4. O token interno é um segredo compartilhado: qualquer agência (ou quem o descobrir) pode chamar qualquer rota interna de qualquer outra. Quais são os limites dessa proteção? O que seria mais robusto (ex.: TLS mútuo, rede privada)?**
+
+Nesse caso, o token está provando apenas que chama conhece o segredo,e não qual agência está chamando. Assim uma agência pode se passar por outra, anunciando a si mesma como coordenadora ou enviando uma decisão de 2PC como se fosse a líder, por exemplo. Além disso, ele viaja por HTTP sem criptografia e pode ser lido na rede, e nunca expira, o que é arriscado porque se alguém descobrir o segredo consegue chamar todas as rotas internas. Seria mais robusto usar TLS mútuo, em que cada agência tem seu próprio certificado, a comunicação é criptografada e cada lado comprova sua identidade.

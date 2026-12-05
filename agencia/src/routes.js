@@ -1,34 +1,30 @@
 import express from 'express';
-import * as contasController from './controllers/contasController.js';
-import * as transferenciasController from './controllers/transferenciasController.js';
 
-const router = express.Router();
+function criarRotas({ contas, bully, idAgencia }) {
+  const router = express.Router();
 
-router.post('/contas', contasController.criarConta);
-router.get('/contas/:id', contasController.consultarSaldo);
-router.post('/contas/:id/depositar', contasController.depositar);
-router.post('/contas/:id/sacar', contasController.sacar);
-router.post('/contas/:id/sincronizar', contasController.sincronizarOperacaoPendente);
+  router.post('/contas', contas.criar);
+  router.get('/contas/:id', contas.obter);
+  router.post('/contas/:id/depositar', contas.depositar);
+  router.post('/contas/:id/sacar', contas.sacar);
 
-router.post('/transferencias', transferenciasController.transferir);
+  router.post('/bully/eleicao', (req, res) => {
+    const { origemId, vetorEnvio } = req.body;
+    bully.receberEleicao(origemId, vetorEnvio);
+    res.sendStatus(200);
+  });
 
-router.post('/bully/eleicao', (req, res) => {
-const { origemId, vetorEnvio } = req.body;
-req.app.locals.bully.receberEleicao(origemId, vetorEnvio);
-res.sendStatus(200);
-});
+  router.post('/bully/coordenador', (req, res) => {
+    const { liderId, vetorEnvio } = req.body;
+    bully.receberCoordenador(liderId, vetorEnvio);
+    res.sendStatus(200);
+  });
 
+  router.get('/bully/lider', (req, res) => {
+    res.json({ idAgencia, liderAtual: bully.obterLiderAtual() });
+  });
 
-router.post('/bully/coordenador', (req, res) => {
-const { liderId, vetorEnvio } = req.body;
-req.app.locals.bully.receberCoordenador(liderId, vetorEnvio);
-res.sendStatus(200);
-});
+  return router;
+}
 
-
-router.get('/bully/lider', (req, res) => {
-const liderAtual = req.app.locals.bully.obterLiderAtual();
-res.json({ idAgencia: req.app.locals.idAgencia, liderAtual });
-});
-
-export default router;
+export default criarRotas;
