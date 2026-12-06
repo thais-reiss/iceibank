@@ -409,3 +409,13 @@ Os containers ficam sempre no ar, guardam estado no volume e respondem rápido, 
 **5. O LocalStack é um emulador. Cite um aspecto em que a AWS real pode se comportar de forma diferente e que você só descobriria ao implantar de verdade (pense em permissões, limites, latência e custos).**
 
 O que se comportaria diferente é o sistema de permissões. O papel `lambda-role`, criado no `init.sh`, não dá à Lambda permissão para ler a fila nem para gravar no S3 e no DynamoDB. No LocalStack funcionou porque, por padrão, ele não verifica as permissões do IAM, mas na AWS real a Lambda receberia `AccessDenied`, e isso só seria descoberto ao implantar.
+
+## Funcionalidade adicional
+
+**Endpoint de saúde**
+
+A funcionalidade adicional escolhida foi um endpoint de saúde, feito no backend em Java. Cada agência ganhou a rota pública `GET /saude`, que responde se a agência está funcionando, qual é o número dela, qual líder ela conhece e quantas contas guarda, por exemplo `{"status":"ok","idAgencia":0,"lider":2,"contas":1}`. A rota não exige token porque é chamada pelo próprio Docker, e as demais rotas continuam protegidas pelo JWT.
+
+No `docker-compose.java.yml`, cada agência recebeu um `healthcheck` que chama a `/saude` a cada 5 segundos. Antes, o Docker só sabia se o programa Java estava rodando, mas não se a agência já tinha terminado de iniciar e conseguia atender pedidos. Agora o `docker compose ps` mostra `health: starting` enquanto a agência sobe, `healthy` quando a `/saude` responde e `unhealthy` se ela deixar de responder três vezes seguidas. Nos testes, com as três agências ligadas, todas apareceram como `healthy` e responderam à `/saude`. Com elas desligadas, apareceram como `Exited` e a rota deixou de responder.
+
+Uma limitação dessa escolha é que o Docker Compose apenas mostra que uma agência está `unhealthy`, sem reiniciá-la. Quem reinicia uma agência que caiu é o `restart: on-failure`, que já existia.
