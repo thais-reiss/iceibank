@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.iceibank.agencia_java.model.ContaModel;
+import com.iceibank.agencia_java.model.Participacao;
 import com.iceibank.agencia_java.service.RegistroEventos;
 import com.iceibank.agencia_java.service.RelogioVetorial;
 import jakarta.annotation.PostConstruct;
@@ -28,6 +29,7 @@ public class AgenciaEstado {
     private final AgenciaConfig agenciaConfig;
     private final RelogioVetorial relogio;
     private final Map<Integer, ContaModel> contas = new ConcurrentHashMap<>();
+    private final Map<String, Participacao> participacoes = new ConcurrentHashMap<>();
     private final ObjectMapper mapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .addMixIn(ContaModel.class, ContaPersistida.class);
@@ -56,11 +58,16 @@ public class AgenciaEstado {
         for (ContaModel conta : dados.contas()) {
             contas.put(conta.getId(), conta);
         }
+        if (dados.participacoes() != null) {
+            for (Participacao participacao : dados.participacoes()) {
+                participacoes.put(participacao.chave(), participacao);
+            }
+        }
     }
 
     public synchronized void salvar() {
         try {
-            byte[] json = mapper.writeValueAsBytes(new Dados(new ArrayList<>(contas.values())));
+            byte[] json = mapper.writeValueAsBytes(new Dados(new ArrayList<>(contas.values()), new ArrayList<>(participacoes.values())));
             Path temporario = caminho.resolveSibling(caminho.getFileName() + ".tmp");
             try (FileChannel canal = FileChannel.open(temporario,
                     StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
@@ -88,7 +95,11 @@ public class AgenciaEstado {
         return contas;
     }
 
-    private record Dados(List<ContaModel> contas) {
+    public Map<String, Participacao> getParticipacoes() {
+        return participacoes;
+    }
+
+    private record Dados(List<ContaModel> contas, List<Participacao> participacoes) {
     }
 
     private abstract static class ContaPersistida {

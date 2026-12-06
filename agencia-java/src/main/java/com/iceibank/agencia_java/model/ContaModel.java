@@ -6,6 +6,7 @@ public class ContaModel {
     private int id;
     private String nomeAluno;
     private double saldo;
+    private double reservado;
     private String senha;
 
     public ContaModel() { }
@@ -39,6 +40,19 @@ public class ContaModel {
 
     public void setSaldo(double saldo) {
         this.saldo = saldo;
+    }
+
+    public double getReservado() {
+        return reservado;
+    }
+
+    public void setReservado(double reservado) {
+        this.reservado = reservado;
+    }
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    public double getDisponivel() {
+        return saldo - reservado;
     }
 
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)

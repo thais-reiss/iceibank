@@ -44,6 +44,8 @@ public class ContasController {
         resposta.put("id", conta.getId());
         resposta.put("nomeAluno", conta.getNomeAluno());
         resposta.put("saldo", conta.getSaldo());
+        resposta.put("reservado", conta.getReservado());
+        resposta.put("disponivel", conta.getDisponivel());
         resposta.put("saldoBaixo", saldoBaixo);
         return resposta;
     }
@@ -62,6 +64,7 @@ public class ContasController {
                 return ResponseEntity.status(409).body(Map.of("erro", "Conta já existe."));
             }
             ts = estado.getRelogio().eventoLocal();
+            contaRecebida.setReservado(0);
             estado.getContas().put(id, contaRecebida);
             estado.salvar();
         }
@@ -89,6 +92,8 @@ public class ContasController {
         resposta.put("id", conta.getId());
         resposta.put("nomeAluno", conta.getNomeAluno());
         resposta.put("saldo", conta.getSaldo());
+        resposta.put("reservado", conta.getReservado());
+        resposta.put("disponivel", conta.getDisponivel());
         resposta.put("vetorAtual", estado.getRelogio().obterVetorAtual());
         return ResponseEntity.ok(resposta);
     }
@@ -137,8 +142,8 @@ public class ContasController {
         }
         int[] ts;
         synchronized (estado) {
-            if (conta.getSaldo() < valor) {
-                return ResponseEntity.status(400).body(Map.of("erro", "Saldo insuficiente."));
+            if (conta.getDisponivel() < valor) {
+                return ResponseEntity.status(422).body(Map.of("erro", "Saldo insuficiente."));
             }
             ts = estado.getRelogio().eventoLocal();
             conta.setSaldo(conta.getSaldo() - valor);
@@ -202,8 +207,8 @@ public class ContasController {
                 return ResponseEntity.status(400).body(Map.of("erro", "Saque não pode ser superior a R$ 2000,00."));
             }
             synchronized (estado) {
-                if (conta.getSaldo() < valor) {
-                    return ResponseEntity.status(400).body(Map.of("erro", "Saldo insuficiente."));
+                if (conta.getDisponivel() < valor) {
+                    return ResponseEntity.status(422).body(Map.of("erro", "Saldo insuficiente."));
                 }
                 vetor = estado.getRelogio().eventoLocal();
                 conta.setSaldo(conta.getSaldo() - valor);

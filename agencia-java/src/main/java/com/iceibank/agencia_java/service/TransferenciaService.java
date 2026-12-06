@@ -65,8 +65,8 @@ public class TransferenciaService {
             int[] vetorDebito;
             int[] vetorCredito;
             synchronized (estado) {
-                if (contaOrigem.getSaldo() < valor) {
-                    return erro(400, "Saldo insuficiente.");
+                if (contaOrigem.getDisponivel() < valor) {
+                    return erro(422, "Saldo insuficiente.");
                 }
                 vetorDebito = estado.getRelogio().eventoLocal();
                 contaOrigem.setSaldo(contaOrigem.getSaldo() - valor);
@@ -88,8 +88,8 @@ public class TransferenciaService {
 
         int[] vetorDebito;
         synchronized (estado) {
-            if (contaOrigem.getSaldo() < valor) {
-                return erro(400, "Saldo insuficiente.");
+            if (contaOrigem.getDisponivel() < valor) {
+                return erro(422, "Saldo insuficiente.");
             }
             vetorDebito = estado.getRelogio().eventoLocal();
             contaOrigem.setSaldo(contaOrigem.getSaldo() - valor);
