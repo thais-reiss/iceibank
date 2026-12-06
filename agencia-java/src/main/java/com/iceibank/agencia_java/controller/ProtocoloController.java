@@ -1,6 +1,7 @@
 package com.iceibank.agencia_java.controller;
 
 import com.iceibank.agencia_java.config.AgenciaConfig;
+import com.iceibank.agencia_java.config.AgenciaEstado;
 import com.iceibank.agencia_java.model.Operacao;
 import com.iceibank.agencia_java.model.ResultadoTransferencia;
 import com.iceibank.agencia_java.service.BullyService;
@@ -15,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
@@ -22,13 +25,15 @@ import java.util.Map;
 public class ProtocoloController {
 
     private final AgenciaConfig agenciaConfig;
+    private final AgenciaEstado estado;
     private final BullyService bully;
     private final ParticipanteService participante;
     private final CoordenadorService coordenador;
 
-    public ProtocoloController(AgenciaConfig agenciaConfig, BullyService bully,
+    public ProtocoloController(AgenciaConfig agenciaConfig, AgenciaEstado estado, BullyService bully,
                                ParticipanteService participante, CoordenadorService coordenador) {
         this.agenciaConfig = agenciaConfig;
+        this.estado = estado;
         this.bully = bully;
         this.participante = participante;
         this.coordenador = coordenador;
@@ -72,6 +77,17 @@ public class ProtocoloController {
         ResultadoTransferencia resultado = TransferenciaService.comStatus(
                 coordenador.coordenar(pedido.idOrigem(), pedido.idDestino(), pedido.valor()));
         return ResponseEntity.status(resultado.status()).body(resultado.corpo());
+    }
+
+    @GetMapping("/transacoes")
+    public Map<String, Object> transacoes() {
+        Map<String, Object> resposta = new LinkedHashMap<>();
+        synchronized (estado) {
+            resposta.put("coordenacoes", new ArrayList<>(estado.getCoordenacoes().values()));
+            resposta.put("participacoes", new ArrayList<>(estado.getParticipacoes().values()));
+        }
+        resposta.put("vetor", estado.getRelogio().obterVetorAtual());
+        return resposta;
     }
 
     @GetMapping("/status/{txId}")

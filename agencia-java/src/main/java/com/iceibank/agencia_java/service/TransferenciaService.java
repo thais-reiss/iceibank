@@ -88,7 +88,7 @@ public class TransferenciaService {
             Map<String, Object> corpo = resposta.getBody() == null ? Map.of() : resposta.getBody();
             return new ResultadoTransferencia(resposta.getStatusCode().value(), corpo);
         } catch (RestClientException erro) {
-            return erro(503, "Coordenador indisponível. Nada foi aplicado; tente novamente.");
+            return erro(503, "Coordenador indisponível. O resultado pode ainda ser aplicado; confira o saldo antes de tentar de novo.");
         }
     }
 
