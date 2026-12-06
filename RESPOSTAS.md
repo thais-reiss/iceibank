@@ -387,3 +387,25 @@ Sim, porque o arquivo de estado é regravado inteiro a cada mudança, então, co
 **2. Os logs de eventos usam o relógio vetorial do Sprint 2. Em que situação o vetor ajuda a entender uma falha do 2PC que o horário de parede não ajudaria?**
 
 O horário de parede só mostra quando cada agência registrou um evento, e os relógios de máquinas diferentes podem estar dessincronizados, assim, não é possível afirmar com certeza que um evento causou outro. Já o vetor mostra o que cada agência já sabia das outras em um determinado momento, permitindo afirmar uma relação de causalidade entre os eventos. Por exemplo, nos cenários de falha do coordenador, o vetor confirma que o 2PC_ABORT_APLICADO de um participante aconteceu depois de ele receber a decisão do coordenador. 
+
+## Parte F
+
+**1. A Lambda gerar-comprovante é idempotente. Mostre no código onde isso é garantido e descreva um cenário concreto em que a mesma mensagem chega duas vezes.**
+
+A idempotência está em dois pontos. No S3, o nome do arquivo é `comprovantes/${txId}.json`, então reprocessar a mesma mensagem só sobrescreve o arquivo. No DynamoDB, a condição `attribute_not_exists(txId)` recusa um segundo registro com o mesmo txId, e essa recusa é ignorada no código. A mesma mensagem chega duas vezes, por exemplo, quando a Lambda grava o comprovante mas estoura o tempo limite antes de avisar a fila. A fila entende que a mensagem não foi processada e a entrega de novo, mas o resultado continua sendo um único comprovante.
+
+**2. Por que usar batchItemFailures em vez de simplesmente lançar uma exceção quando uma mensagem do lote falha? O que aconteceria com as outras mensagens do lote?**
+
+A Lambda recebe as mensagens em lotes. Ao lançar uma exceção, a fila devolveria o lote inteiro, inclusive as mensagens que já tinham dado certo, e uma única mensagem com defeito travaria as outras a cada tentativa. Com `batchItemFailures`, apenas as mensagens que falharam voltam para a fila.
+
+**3. Se a coordenadora cair depois de gravar a decisão e antes de publicar o evento, esse comprovante nunca será gerado (a recuperação da Parte C não republica). Isso é aceitável? Pesquise o padrão outbox e descreva como o aplicaria aqui.**
+
+No ICEIBank, que é um projeto de estudo, é aceitável, porque os saldos continuam certos e a transferência não depende do comprovante. Num banco real, não seria, porque o cliente ficaria sem como provar uma transferência que aconteceu, e o banco precisa ter o registro de todas as operações para atender reclamações e prestar contas aos órgãos que fiscalizam o sistema financeiro. Com o padrão outbox, eu salvaria o evento como "a publicar" no mesmo arquivo e no mesmo momento em que salvo a decisão, assim, ou os dois ficam salvos, ou nenhum fica. De tempos em tempos, a agência tentaria publicar esses eventos e só os apagaria da lista depois que o SNS confirmasse o recebimento. Se a agência caísse, ao voltar ela encontraria os eventos que ficaram na lista e os publicaria. Se um evento fosse publicado duas vezes, não haveria problema, porque a Lambda não cria um segundo comprovante para o mesmo txId.
+
+**4. Compare, para o ICEIBank, rodar a coordenação em containers e rodar o comprovante em serverless. O que cada modelo facilita ou dificulta (escala, custo, estado, latência de partida)? Por que o 2PC seria uma má ideia dentro de uma função serverless?**
+
+Os containers ficam sempre no ar, guardam estado no volume e respondem rápido, mas custam o tempo todo e escalam manualmente. O serverless escala sozinho e só cobra quando executa, mas não guarda estado entre execuções e tem uma partida lenta. O 2PC seria uma má ideia numa função serverless porque o coordenador precisa guardar a decisão e continuar disponível para os participantes em dúvida. Uma função serverless perde a memória ao terminar, tem tempo máximo de execução e não tem um endereço fixo para os participantes perguntarem a decisão, o que deixaria as reservas presas.
+
+**5. O LocalStack é um emulador. Cite um aspecto em que a AWS real pode se comportar de forma diferente e que você só descobriria ao implantar de verdade (pense em permissões, limites, latência e custos).**
+
+O que se comportaria diferente é o sistema de permissões. O papel `lambda-role`, criado no `init.sh`, não dá à Lambda permissão para ler a fila nem para gravar no S3 e no DynamoDB. No LocalStack funcionou porque, por padrão, ele não verifica as permissões do IAM, mas na AWS real a Lambda receberia `AccessDenied`, e isso só seria descoberto ao implantar.
