@@ -5,6 +5,7 @@ services:
     build: ./agencia-java
     environment: &comum
       AGENCIA_ID: "0"
+      FALHA_2PC: "${FALHA_2PC_0:-}"
       OFFSET: "22"
       TOKEN_INTERNO: ${TOKEN_INTERNO:?defina TOKEN_INTERNO no arquivo .env}
       RABBITMQ_URL: ${RABBITMQ_URL:?defina RABBITMQ_URL no arquivo .env}
@@ -17,6 +18,7 @@ services:
     environment:
       <<: *comum
       AGENCIA_ID: "1"
+      FALHA_2PC: "${FALHA_2PC_1:-}"
     ports: ["4023:4023"]
     volumes: ["dados-1:/dados"]
     restart: on-failure
@@ -25,6 +27,7 @@ services:
     environment:
       <<: *comum
       AGENCIA_ID: "2"
+      FALHA_2PC: "${FALHA_2PC_2:-}"
     ports: ["4024:4024"]
     volumes: ["dados-2:/dados"]
     restart: on-failure
