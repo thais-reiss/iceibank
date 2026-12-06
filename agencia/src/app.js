@@ -3,6 +3,7 @@ import * as config from './config.js';
 import EstadoDuravel from './services/armazenamento.js';
 import RelogioVetorial from './services/vectorClock.js';
 import RegistroEventos from './services/eventLog.js';
+import criarEventosNuvem from './services/eventosNuvem.js';
 import criarServicoBully from './services/bullyService.js';
 import criarCoordenador from './services/coordenador.js';
 import criarParticipante from './services/participante.js';
@@ -25,7 +26,8 @@ const estado = new EstadoDuravel(idAgencia);
 const relogio = new RelogioVetorial(idAgencia, config.NUMERO_AGENCIAS);
 const registro = new RegistroEventos(`agencia-${idAgencia}`);
 const bully = criarServicoBully(idAgencia, relogio, registro);
-const coordenador = criarCoordenador({ idAgencia, relogio, registro, estado });
+const eventosNuvem = criarEventosNuvem({ idAgencia, relogio, registro });
+const coordenador = criarCoordenador({ idAgencia, relogio, registro, estado, eventosNuvem });
 const participante = criarParticipante({ idAgencia, relogio, registro, estado });
 
 // Recuperação ANTES de aceitar requisições: decide o destino das transações
