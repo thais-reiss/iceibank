@@ -18,6 +18,12 @@ services:
     ports: ["4022:4022"]
     volumes: ["dados-0:/dados"]
     restart: on-failure
+    healthcheck: &saude
+      test: ["CMD-SHELL", "curl -fsS http://localhost:$$((4022 + AGENCIA_ID))/saude || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
   agencia-1:
     build: ./agencia-java
     environment:
@@ -27,6 +33,7 @@ services:
     ports: ["4023:4023"]
     volumes: ["dados-1:/dados"]
     restart: on-failure
+    healthcheck: *saude
   agencia-2:
     build: ./agencia-java
     environment:
@@ -36,6 +43,7 @@ services:
     ports: ["4024:4024"]
     volumes: ["dados-2:/dados"]
     restart: on-failure
+    healthcheck: *saude
   localstack:
     profiles: ["nuvem"]
     image: localstack/localstack
