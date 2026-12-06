@@ -42,7 +42,10 @@ public class ConsumidorCreditos {
             return;
         }
 
-        conta.setSaldo(conta.getSaldo() + mensagem.valor());
+        synchronized (estado) {
+            conta.setSaldo(conta.getSaldo() + mensagem.valor());
+            estado.salvar();
+        }
         estado.getRegistro().registrar("TRANSFERENCIA_CREDITO_REMOTO", vetor, detalhes);
     }
 }

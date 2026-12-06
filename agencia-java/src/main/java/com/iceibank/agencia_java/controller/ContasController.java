@@ -56,12 +56,15 @@ public class ContasController {
             return ResponseEntity.status(400)
                     .body(Map.of("erro", "Conta " + id + " não pertence a esta agência."));
         }
-        if (estado.getContas().containsKey(id)) {
-            return ResponseEntity.status(409).body(Map.of("erro", "Conta já existe."));
+        int[] ts;
+        synchronized (estado) {
+            if (estado.getContas().containsKey(id)) {
+                return ResponseEntity.status(409).body(Map.of("erro", "Conta já existe."));
+            }
+            ts = estado.getRelogio().eventoLocal();
+            estado.getContas().put(id, contaRecebida);
+            estado.salvar();
         }
-
-        int[] ts = estado.getRelogio().eventoLocal();
-        estado.getContas().put(id, contaRecebida);
 
         Map<String, Object> detalhes = new HashMap<>();
         detalhes.put("id", contaRecebida.getId());
@@ -102,8 +105,12 @@ public class ContasController {
 
         double valor = Double.parseDouble(corpo.get("valor").toString());
 
-        int[] ts = estado.getRelogio().eventoLocal();
-        conta.setSaldo(conta.getSaldo() + valor);
+        int[] ts;
+        synchronized (estado) {
+            ts = estado.getRelogio().eventoLocal();
+            conta.setSaldo(conta.getSaldo() + valor);
+            estado.salvar();
+        }
 
         Map<String, Object> detalhes = new HashMap<>();
         detalhes.put("id", id);
@@ -128,12 +135,15 @@ public class ContasController {
         if (valor > 2000) {
             return ResponseEntity.status(400).body(Map.of("erro", "Saque não pode ser superior a R$ 2000,00."));
         }
-        if (conta.getSaldo() < valor) {
-            return ResponseEntity.status(400).body(Map.of("erro", "Saldo insuficiente."));
+        int[] ts;
+        synchronized (estado) {
+            if (conta.getSaldo() < valor) {
+                return ResponseEntity.status(400).body(Map.of("erro", "Saldo insuficiente."));
+            }
+            ts = estado.getRelogio().eventoLocal();
+            conta.setSaldo(conta.getSaldo() - valor);
+            estado.salvar();
         }
-
-        int[] ts = estado.getRelogio().eventoLocal();
-        conta.setSaldo(conta.getSaldo() - valor);
 
         Map<String, Object> detalhes = new HashMap<>();
         detalhes.put("id", id);
@@ -181,18 +191,24 @@ public class ContasController {
         detalhes.put("valor", valor);
 
         if ("DEPOSITO".equals(operacao.tipo())) {
-            vetor = estado.getRelogio().eventoLocal();
-            conta.setSaldo(conta.getSaldo() + valor);
+            synchronized (estado) {
+                vetor = estado.getRelogio().eventoLocal();
+                conta.setSaldo(conta.getSaldo() + valor);
+                estado.salvar();
+            }
             saldoBaixo = alertaSaldoBaixo.saldoEstaBaixo(conta);
         } else if ("SAQUE".equals(operacao.tipo())) {
             if (valor > 2000) {
                 return ResponseEntity.status(400).body(Map.of("erro", "Saque não pode ser superior a R$ 2000,00."));
             }
-            if (conta.getSaldo() < valor) {
-                return ResponseEntity.status(400).body(Map.of("erro", "Saldo insuficiente."));
+            synchronized (estado) {
+                if (conta.getSaldo() < valor) {
+                    return ResponseEntity.status(400).body(Map.of("erro", "Saldo insuficiente."));
+                }
+                vetor = estado.getRelogio().eventoLocal();
+                conta.setSaldo(conta.getSaldo() - valor);
+                estado.salvar();
             }
-            vetor = estado.getRelogio().eventoLocal();
-            conta.setSaldo(conta.getSaldo() - valor);
             saldoBaixo = alertaSaldoBaixo.verificar(conta);
         } else if ("TRANSFERENCIA".equals(operacao.tipo())) {
             if (operacao.idDestino() == null) {

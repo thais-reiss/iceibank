@@ -4,7 +4,6 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -14,9 +13,8 @@ public class RegistroEventos {
     private final String nomeAgencia;
     private final Path caminhoArquivo;
 
-    public RegistroEventos(String nomeAgencia) throws IOException {
+    public RegistroEventos(String nomeAgencia, Path pastaDados) throws IOException {
         this.nomeAgencia = nomeAgencia;
-        Path pastaDados = Paths.get("data");
         Files.createDirectories(pastaDados);
         this.caminhoArquivo = pastaDados.resolve("eventos-" + nomeAgencia + ".jsonl");
     }

@@ -43,6 +43,7 @@ public class BullyController {
         Map<String, Object> resposta = new LinkedHashMap<>();
         resposta.put("idAgencia", agenciaConfig.getIdAgencia());
         resposta.put("liderAtual", bullyService.obterLiderAtual());
+        resposta.put("lider", bullyService.obterLiderAtual());
         return resposta;
     }
 }

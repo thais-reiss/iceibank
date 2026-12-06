@@ -53,10 +53,6 @@ public class TransferenciaService {
             return erro(404, "Conta de origem não encontrada nesta agência.");
         }
 
-        if (contaOrigem.getSaldo() < valor) {
-            return erro(400, "Saldo insuficiente.");
-        }
-
         int agenciaDestino = agenciaConfig.agenciaResponsavel(idDestino);
 
         if (agenciaDestino == agenciaConfig.getIdAgencia()) {
@@ -66,13 +62,20 @@ public class TransferenciaService {
                 return erro(404, "Conta de destino não encontrada.");
             }
 
-            int[] vetorDebito = estado.getRelogio().eventoLocal();
-            contaOrigem.setSaldo(contaOrigem.getSaldo() - valor);
+            int[] vetorDebito;
+            int[] vetorCredito;
+            synchronized (estado) {
+                if (contaOrigem.getSaldo() < valor) {
+                    return erro(400, "Saldo insuficiente.");
+                }
+                vetorDebito = estado.getRelogio().eventoLocal();
+                contaOrigem.setSaldo(contaOrigem.getSaldo() - valor);
+                vetorCredito = estado.getRelogio().eventoLocal();
+                contaDestino.setSaldo(contaDestino.getSaldo() + valor);
+                estado.salvar();
+            }
             estado.getRegistro().registrar("TRANSFERENCIA_DEBITO", vetorDebito,
                     detalhesTransferencia(idOrigem, idDestino, valor));
-
-            int[] vetorCredito = estado.getRelogio().eventoLocal();
-            contaDestino.setSaldo(contaDestino.getSaldo() + valor);
             estado.getRegistro().registrar("TRANSFERENCIA_CREDITO", vetorCredito,
                     detalhesTransferencia(idOrigem, idDestino, valor));
 
@@ -83,8 +86,15 @@ public class TransferenciaService {
                     "saldoBaixo", saldoBaixo));
         }
 
-        int[] vetorDebito = estado.getRelogio().eventoLocal();
-        contaOrigem.setSaldo(contaOrigem.getSaldo() - valor);
+        int[] vetorDebito;
+        synchronized (estado) {
+            if (contaOrigem.getSaldo() < valor) {
+                return erro(400, "Saldo insuficiente.");
+            }
+            vetorDebito = estado.getRelogio().eventoLocal();
+            contaOrigem.setSaldo(contaOrigem.getSaldo() - valor);
+            estado.salvar();
+        }
         estado.getRegistro().registrar("TRANSFERENCIA_DEBITO", vetorDebito,
                 detalhesTransferencia(idOrigem, idDestino, valor));
 

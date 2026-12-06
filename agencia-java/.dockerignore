@@ -1,0 +1,10 @@
+target
+data
+.mvn
+mvnw
+mvnw.cmd
+HistoricoLideranca.java
+MesclarLogs.java
+HELP.md
+.vscode
+.idea

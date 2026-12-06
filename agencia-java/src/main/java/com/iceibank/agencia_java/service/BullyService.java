@@ -5,6 +5,7 @@ import com.iceibank.agencia_java.config.AgenciaEstado;
 import com.iceibank.agencia_java.config.AgenciaInfo;
 import com.iceibank.agencia_java.model.MensagemCoordenador;
 import com.iceibank.agencia_java.model.MensagemEleicao;
+import com.iceibank.agencia_java.security.AutenticacaoInternaFilter;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
@@ -37,7 +38,10 @@ public class BullyService {
         SimpleClientHttpRequestFactory fabrica = new SimpleClientHttpRequestFactory();
         fabrica.setConnectTimeout(TIMEOUT_MS);
         fabrica.setReadTimeout(TIMEOUT_MS);
-        this.restClient = RestClient.builder().requestFactory(fabrica).build();
+        this.restClient = RestClient.builder()
+                .requestFactory(fabrica)
+                .defaultHeader(AutenticacaoInternaFilter.CABECALHO, agenciaConfig.getTokenInterno())
+                .build();
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -112,8 +116,14 @@ public class BullyService {
     }
 
     public void receberCoordenador(int liderId, int[] vetorRecebido) {
-        liderAtual = liderId;
         int[] vetor = estado.getRelogio().aoReceber(vetorRecebido);
+        if (liderId < agenciaConfig.getIdAgencia()) {
+            registrar("LIDER_MENOR_REJEITADO", vetor,
+                    Map.of("liderId", liderId, "agencia", agenciaConfig.getIdAgencia()));
+            CompletableFuture.runAsync(this::iniciarEleicao);
+            return;
+        }
+        liderAtual = liderId;
         registrar("LIDER_ANUNCIADO", vetor,
                 Map.of("liderId", liderId, "agencia", agenciaConfig.getIdAgencia()));
     }

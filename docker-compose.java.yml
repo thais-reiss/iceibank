@@ -1,0 +1,35 @@
+name: iceibank-java
+
+services:
+  agencia-0:
+    build: ./agencia-java
+    environment: &comum
+      AGENCIA_ID: "0"
+      OFFSET: "22"
+      TOKEN_INTERNO: ${TOKEN_INTERNO:?defina TOKEN_INTERNO no arquivo .env}
+      RABBITMQ_URL: ${RABBITMQ_URL:?defina RABBITMQ_URL no arquivo .env}
+      AGENCIAS_HOSTS: agencia-0,agencia-1,agencia-2
+    ports: ["4022:4022"]
+    volumes: ["dados-0:/dados"]
+    restart: on-failure
+  agencia-1:
+    build: ./agencia-java
+    environment:
+      <<: *comum
+      AGENCIA_ID: "1"
+    ports: ["4023:4023"]
+    volumes: ["dados-1:/dados"]
+    restart: on-failure
+  agencia-2:
+    build: ./agencia-java
+    environment:
+      <<: *comum
+      AGENCIA_ID: "2"
+    ports: ["4024:4024"]
+    volumes: ["dados-2:/dados"]
+    restart: on-failure
+
+volumes:
+  dados-0:
+  dados-1:
+  dados-2:

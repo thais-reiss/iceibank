@@ -33,7 +33,8 @@ public class JwtFilter extends OncePerRequestFilter {
 
         boolean rotaPublica = (caminho.equals("/contas") && metodo.equals("POST"))
                 || caminho.equals("/auth/login")
-                || caminho.startsWith("/bully/");
+                || caminho.startsWith("/bully/")
+                || AutenticacaoInternaFilter.rotaInterna(request);
 
         if (rotaPublica) {
             filterChain.doFilter(request, response);
