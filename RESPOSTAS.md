@@ -351,7 +351,7 @@ Também observei um comportamento inesperado do Bully, o que aconteceu foi que, 
 
 **Invariante:** foi respeitado. Antes e depois, a Ana tinha 1000 e a Maria, 800, com soma 1800. Durante o bloqueio, a reserva ficou presa, mas foi liberada quando a líder voltou.
 
-## Perguntas
+### Perguntas
 
 **1. No cenário 2, o coordenador decidiu ABORT por timeout, mas o participante tinha votado SIM em disco. Por que isso não gera inconsistência? Quem "vence" e como o participante fica sabendo?**
 
@@ -368,3 +368,22 @@ Não é aceitável, porque a mensagem diz "Nada foi aplicado; tente novamente", 
 **4. Se a líder cair e o Bully eleger outra agência, quem resolve as transações em andamento da líder antiga? O código deste roteiro cobre esse caso? Explique o que acontece e o que faltaria.**
 
 Ninguém além da líder antiga, então o código não cobre esse caso. Os participantes só perguntam a ela, e o registro das transações fica só no disco dela. A nova líder coordena as novas transferências, mas nao sabe das antigas, que ficam bloqueadas até a líder antiga voltar. No cenário 5, a agência 0 chegou a se declarar líder, mas os participantes continuaram esperando a agência 2. Faltaria guardar as decisões em um lugar acessível à nova líder, como um armazenamento replicado.
+
+
+## Parte E
+
+**Depois de uma transferência bem-sucedida:** cada agência mostrou a transação do seu ponto de vista. A agência 2, que é a líder, apareceu como coordenador, com estado CONCLUIDA e decisão COMMIT. As agências 0 e 1 apareceram como participantes, a 0 com o DEBITO da conta 0 e a 1 com o CREDITO na conta 1, ambas com estado COMMITADO. O mesmo txId aparece nas três, mostrando que é a mesma transação.
+
+**Durante o bloqueio:** as agências 0 e 1 mostraram a transação com estado PREPARADO, ou seja, votaram SIM e estavam aguardando a decisão. O coordenador apareceu como fora do ar, porque o script não conseguia consultá-lo, e no disco dele a transação estava em PREPARANDO, já que ele caiu antes de decidir. Depois que a líder voltou, os participantes passaram a ABORTADO e o coordenador a CONCLUIDA com decisão ABORT.
+
+Como o meu OFFSET é 22 e os containers usam as portas 4000 a 4002, precisei rodar o script com PORTA_BASE=4000. Sem isso, ele estava procurando as agências nas portas 4022 a 4024 e mostrava todas como fora do ar.
+
+### Perguntas
+
+**1. O estado das transações só cresce: nada é removido. Num sistema real, isso é um problema? Que política de limpeza (e que cuidado com o aborto presumido) você proporia?**
+
+Sim, porque o arquivo de estado é regravado inteiro a cada mudança, então, com muitas transações, as gravações ficariam lentas, e a agência demoraria mais para carregar o estado ao reiniciar. Eu proporia apagar só as transações terminadas, depois de um tempo, e nunca as que estão em andamento. Mas teria que ter o cuidado de que o coordenador responde ABORT para transações que não conhece, então, se ele apagasse uma transação com COMMIT antes de todos os participantes confirmarem, um participante que perguntasse depois receberia ABORT por engano. Por isso, o coordenador só pode apagar uma transação depois que todos confirmaram.
+
+**2. Os logs de eventos usam o relógio vetorial do Sprint 2. Em que situação o vetor ajuda a entender uma falha do 2PC que o horário de parede não ajudaria?**
+
+O horário de parede só mostra quando cada agência registrou um evento, e os relógios de máquinas diferentes podem estar dessincronizados, assim, não é possível afirmar com certeza que um evento causou outro. Já o vetor mostra o que cada agência já sabia das outras em um determinado momento, permitindo afirmar uma relação de causalidade entre os eventos. Por exemplo, nos cenários de falha do coordenador, o vetor confirma que o 2PC_ABORT_APLICADO de um participante aconteceu depois de ele receber a decisão do coordenador. 
