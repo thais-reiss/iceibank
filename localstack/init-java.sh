@@ -66,4 +66,8 @@ awslocal apigateway put-integration --rest-api-id $API --resource-id $RECURSO_TX
 awslocal apigateway create-deployment --rest-api-id $API --stage-name dev
 echo "API: http://localhost:4566/_aws/execute-api/$API/dev/comprovantes/{txId}"
 
+echo "Aguardando as funções Lambda ficarem prontas..."
+awslocal lambda wait function-active-v2 --function-name gerar-comprovante
+awslocal lambda wait function-active-v2 --function-name consultar-comprovante
+
 echo "Pronto."
