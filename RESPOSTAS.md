@@ -350,3 +350,21 @@ O 2PC garante a atomicidade da transferência, ou seja, o débito e o crédito a
 Também observei um comportamento inesperado do Bully, o que aconteceu foi que, com a líder fora do ar, a agência 0 registrou TORNOU_LIDER, declarando-se líder, mesmo com a agência 1, de ID maior, no ar. Investigando, vi que, nos containers, procurar o endereço de uma agência parada leva cerca de 5 segundos. Como as agências tentam o tempo todo falar com a líder fora do ar, essas buscas atrasam as mensagens do Bully entre as agências 0 e 1, que passam do prazo de 1 segundo e são descartadas.
 
 **Invariante:** foi respeitado. Antes e depois, a Ana tinha 1000 e a Maria, 800, com soma 1800. Durante o bloqueio, a reserva ficou presa, mas foi liberada quando a líder voltou.
+
+## Perguntas
+
+**1. No cenário 2, o coordenador decidiu ABORT por timeout, mas o participante tinha votado SIM em disco. Por que isso não gera inconsistência? Quem "vence" e como o participante fica sabendo?**
+
+Porque votar SIM não é decidir, e sim prometer aceitar a decisão do coordenador. O participante só reserva o valor e espera, sem aplicar nada por conta própria. Quem vence é o coordenador, que é o único que decide. Como ele decidiu ABORT, ninguém recebeu COMMIT, e os dois participantes abortaram. A agência 0 ficou sabendo ao ser reiniciada: perguntou ao coordenador, recebeu ABORT (2PC_RESOLVIDA_POR_CONSULTA) e liberou a reserva.
+
+**2. No cenário 5, o dinheiro fica preso enquanto o coordenador está fora. Isso é uma falha de segurança (safety) ou de disponibilidade (liveness) do protocolo? Justifique.**
+
+É uma falha de disponibilidade. A segurança foi mantida, porque nenhum dinheiro foi criado ou destruído e a soma dos saldos continuou 1800. O que falhou foi o progresso, pois a transação não terminou, e os 100 reservados ficaram bloqueados, a ponto de um saque de 950 ser recusado, até a líder voltar. O 2PC sacrifica a disponibilidade para preservar a segurança.
+
+**3. No cenário 4, o cliente recebeu um erro, mas a transferência se completou depois. Isso é aceitável para um banco? O que a API poderia oferecer para que o cliente descubra o resultado real? (Dica: na Parte F você cria justamente um comprovante consultável por txId.)**
+
+Não é aceitável, porque a mensagem diz "Nada foi aplicado; tente novamente", mas a transferência aconteceu, e, se o cliente tentar de novo, ela é feita duas vezes. A API deveria informar que o resultado é desconhecido e permitir consultar o resultado real. A API poderia fornecer uma forma de o próprio cliente enviar um identificador em cada pedido, para poder consultá-lo e para que uma repetição com o mesmo identificador não duplicasse a transferência.
+
+**4. Se a líder cair e o Bully eleger outra agência, quem resolve as transações em andamento da líder antiga? O código deste roteiro cobre esse caso? Explique o que acontece e o que faltaria.**
+
+Ninguém além da líder antiga, então o código não cobre esse caso. Os participantes só perguntam a ela, e o registro das transações fica só no disco dela. A nova líder coordena as novas transferências, mas nao sabe das antigas, que ficam bloqueadas até a líder antiga voltar. No cenário 5, a agência 0 chegou a se declarar líder, mas os participantes continuaram esperando a agência 2. Faltaria guardar as decisões em um lugar acessível à nova líder, como um armazenamento replicado.
