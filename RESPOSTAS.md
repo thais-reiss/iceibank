@@ -296,3 +296,57 @@ Não causa problema, porque os dois papéis ficam separados. O coordenador não 
 **4. Compare com o Sprint 2 (debita e depois publica no RabbitMQ). Que garantia o 2PC dá e a abordagem anterior não dava? Que custo o 2PC introduz (latência, disponibilidade)?**
 
 O 2PC garante a atomicidade da transferência, ou seja, o débito e o crédito acontecem juntos ou nenhum dos dois acontece. No Sprint 2, o débito era realizado na origem antes de o crédito ser confirmado, então, se a agência caísse, a mensagem se perdesse ou a conta de destino não existisse, o dinheiro sumia. Um dos custos é a latência, porque o cliente precisa esperar várias trocas de mensagens, como o encaminhamento à líder, os dois votos e as duas decisões, além das gravações em disco. Na Sprint 2, a resposta vinha logo depois de publicar a mensagem. Também há perda de disponibilidade, porque a líder e as duas agências envolvidas precisam estar no ar no momento da transferência. Antes, se a agência de destino estivesse fora do ar, o crédito ficava na fila do RabbitMQ e era entregue depois, enquanto agora a transferência é abortada.
+
+## Parte D
+
+### Cenário 1: participante fora do ar na fase 1
+
+**O que eu fiz:** parei a agência 1 com `docker compose stop agencia-1` e pedi à agência 0 uma transferência de 100 da conta 0, da Ana, para a conta 1, da Maria. Depois, subi a agência 1 de novo com `docker compose start agencia-1`.
+
+**O que eu esperava:** que o coordenador não recebesse o voto da agência 1 e, como o tempo de espera seria excedido, contasse isso como NAO e decidisse ABORT. Com isso, eu esperava também que a reserva feita na conta da Ana fosse liberada.
+
+**O que eu observei:** a transferência foi recusada com 422, ABORT e o motivo "Agência não respondeu a tempo.". Enquanto a agência 1 estava fora do ar, a agência 2 reenviou a decisão a cada 3 segundos (2PC_DECISAO_ENVIADA). Quando a agência 1 voltou, ela recebeu o ABORT e a transação foi concluída (2PC_CONCLUIDA).
+
+**Invariante:** foi respeitado. Antes e depois, a Ana tinha saldo 900 e a Maria, 900, com soma 1800 e nenhuma reserva presa.
+
+### Cenário 2: participante cai depois de votar e antes de responder
+
+**O que eu fiz:** ativei o ponto de falha participante-apos-votar na agência 0 e pedi uma transferência de 100 da conta 0, da Ana, para a conta 1, da Maria. Fiz o pedido pela agência 1, na porta 4001, porque a agência 0 é a que cai, e se o pedido fosse feito a ela, a conexão com o cliente cairia junto e ele não receberia resposta.
+
+**O que eu esperava:** que a agência 0 votasse SIM e caísse antes de responder, e que o coordenador contasse isso como NAO e decidisse ABORT. Ao voltar, a agência 0 perguntaria ao coordenador, descobriria o ABORT e liberaria a reserva.
+
+**O que eu observei:** a transferência foi recusada com ABORT e o motivo foi "Agência não respondeu a tempo.". No log da agência 0, apareceram 2PC_VOTO_SIM e [FALHA INJETADA]. Depois, a agência foi reiniciada pelo Docker e registrou 2PC_RESOLVIDA_POR_CONSULTA, com a decisão ABORT, e 2PC_ABORT_APLICADO, liberando a reserva.
+
+**Invariante:** foi respeitado. Antes e depois, a Ana tinha saldo 900 e a Maria, 900, com soma 1800 e nenhuma reserva presa.
+
+### Cenário 3: coordenador cai antes de decidir
+
+**O que eu fiz:** ativei o ponto de falha coordenador-antes-de-decidir na agência 2, que é a líder, e pedi à agência 0 uma transferência de 100 da conta 0, da Ana, para a conta 1, da Maria.
+
+**O que eu esperava:** que os participantes votassem SIM e reservassem o valor, e que a líder caísse antes de gravar a decisão. Ao voltar, ela aplicaria o aborto presumido, e os participantes, ao perguntarem a decisão, receberiam ABORT e liberariam as reservas.
+
+**O que eu observei:** o cliente recebeu a mensagem "Coordenador indisponível. Nada foi aplicado; tente novamente.". No log da agência 2, apareceram [FALHA INJETADA] e, depois que o Docker a reiniciou, 2PC_ABORTO_PRESUMIDO e 2PC_CONCLUIDA com a decisão ABORT. Quando consultei as contas logo em seguida, a reserva já tinha sido liberada.
+
+**Invariante:** foi respeitado. Antes e depois, a Ana tinha saldo 900 e a Maria, 900, com soma 1800 e nenhuma reserva presa.
+
+### Cenário 4: coordenador cai depois de decidir COMMIT
+
+**O que eu fiz:** ativei o ponto de falha coordenador-apos-decidir na agência 2, que é a líder, e pedi à agência 0 uma transferência de 100 da conta 0, da Ana, para a conta 1, da Maria.
+
+**O que eu esperava:** que a líder gravasse a decisão COMMIT e caísse antes de entregá-la. O cliente receberia um erro, mas, ao voltar, a líder leria a decisão no disco e a transferência se completaria.
+
+**O que eu observei:** o cliente recebeu 503 com a mensagem "Coordenador indisponível. Nada foi aplicado; tente novamente.". No log da agência 2, apareceram 2PC_DECISAO_COMMIT e [FALHA INJETADA]. Depois que o Docker a reiniciou, as agências 0 e 1 registraram 2PC_RESOLVIDA_POR_CONSULTA, com a decisão COMMIT, e 2PC_COMMIT_APLICADO, e a agência 2 registrou 2PC_CONCLUIDA. A Ana ficou com 800 e a Maria, com 1000. Ou seja, o cliente recebeu um erro dizendo que nada foi aplicado, mas a transferência aconteceu, e, se ele tentasse novamente, ela seria feita duas vezes.
+
+**Invariante:** foi respeitado. Antes, a Ana tinha 900 e a Maria, 900, e depois, a Ana tinha 800 e a Maria, 1000, mantendo a soma em 1800 e sem nenhuma reserva presa.
+
+### Cenário 5: o bloqueio do 2PC
+
+**O que eu fiz:** zerei os volumes e criei as contas da Ana, com saldo 1000, e da Maria, com saldo 800. Ativei o ponto de falha coordenador-antes-de-decidir na agência 2, que é a líder, e pedi à agência 0 uma transferência de 100 da Ana para a Maria. Seguindo o roteiro, primeiro tentei parar a líder com `docker compose stop agencia-2` logo depois da queda, mas o Docker já a tinha reiniciado, e ela já tinha aplicado o aborto presumido e liberado as reservas antes de o comando ser executado. Por isso, desliguei o reinício automático dela com `docker update --restart=no iceibank-agencia-2-1`, para que ficasse fora do ar depois de cair. Com a líder parada, consultei a conta da Ana e tentei sacar 950. Por fim, religuei a líder com `docker compose start agencia-2`.
+
+**O que eu esperava:** que os participantes votassem SIM e ficassem em dúvida, com o valor reservado e sem conseguir resolver a transação enquanto a líder estivesse fora do ar. Ao religar a líder, o bloqueio terminaria.
+
+**O que eu observei:** o cliente recebeu 503 com a mensagem "Coordenador indisponível. Nada foi aplicado; tente novamente.", e a agência 2 ficou parada. A conta da Ana passou a mostrar saldo 1000, reservado 100 e disponível 900, e o saque de 950 foi recusado com "Saldo insuficiente.", mesmo sendo menor que o saldo, porque 100 estavam presos na transação em dúvida. No log da agência 0, apareceu 2PC_BLOQUEADA_AGUARDANDO_COORDENADOR. Quando religuei a líder, a agência 0 registrou 2PC_RESOLVIDA_POR_CONSULTA, com a decisão ABORT, e 2PC_ABORT_APLICADO, e a Ana voltou a ter 1000 disponíveis.
+
+Também observei um comportamento inesperado do Bully, o que aconteceu foi que, com a líder fora do ar, a agência 0 registrou TORNOU_LIDER, declarando-se líder, mesmo com a agência 1, de ID maior, no ar. Investigando, vi que, nos containers, procurar o endereço de uma agência parada leva cerca de 5 segundos. Como as agências tentam o tempo todo falar com a líder fora do ar, essas buscas atrasam as mensagens do Bully entre as agências 0 e 1, que passam do prazo de 1 segundo e são descartadas.
+
+**Invariante:** foi respeitado. Antes e depois, a Ana tinha 1000 e a Maria, 800, com soma 1800. Durante o bloqueio, a reserva ficou presa, mas foi liberada quando a líder voltou.
