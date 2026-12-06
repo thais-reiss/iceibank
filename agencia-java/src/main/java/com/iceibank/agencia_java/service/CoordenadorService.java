@@ -33,14 +33,17 @@ public class CoordenadorService {
     private final AgenciaConfig agenciaConfig;
     private final AgenciaEstado estado;
     private final Falhas falhas;
+    private final EventosNuvem eventosNuvem;
     private final RestClient restClient;
     private final ExecutorService executor = Executors.newCachedThreadPool();
     private final AtomicBoolean reentregando = new AtomicBoolean(false);
 
-    public CoordenadorService(AgenciaConfig agenciaConfig, AgenciaEstado estado, Falhas falhas) {
+    public CoordenadorService(AgenciaConfig agenciaConfig, AgenciaEstado estado, Falhas falhas,
+                              EventosNuvem eventosNuvem) {
         this.agenciaConfig = agenciaConfig;
         this.estado = estado;
         this.falhas = falhas;
+        this.eventosNuvem = eventosNuvem;
 
         SimpleClientHttpRequestFactory fabrica = new SimpleClientHttpRequestFactory();
         fabrica.setConnectTimeout(TIMEOUT_MS);
@@ -102,6 +105,7 @@ public class CoordenadorService {
         }
         registrar("2PC_DECISAO_" + coord.getDecisao(), estado.getRelogio().eventoLocal(), Map.of("txId", txId));
         falhas.falhar("coordenador-apos-decidir");
+        eventosNuvem.publicarDecisao(coord);
 
         emParalelo(participantes, p -> entregarDecisao(coord, p));
         concluirSeTudoConfirmado(coord);

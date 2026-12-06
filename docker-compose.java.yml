@@ -10,6 +10,11 @@ services:
       TOKEN_INTERNO: ${TOKEN_INTERNO:?defina TOKEN_INTERNO no arquivo .env}
       RABBITMQ_URL: ${RABBITMQ_URL:?defina RABBITMQ_URL no arquivo .env}
       AGENCIAS_HOSTS: agencia-0,agencia-1,agencia-2
+      AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SNS_TOPIC_ARN: ${SNS_TOPIC_ARN:-}
     ports: ["4022:4022"]
     volumes: ["dados-0:/dados"]
     restart: on-failure
@@ -31,6 +36,17 @@ services:
     ports: ["4024:4024"]
     volumes: ["dados-2:/dados"]
     restart: on-failure
+  localstack:
+    profiles: ["nuvem"]
+    image: localstack/localstack
+    ports: ["4566:4566"]
+    environment:
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:-}
+      LAMBDA_RUNTIME_ENVIRONMENT_TIMEOUT: "60"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./localstack:/scripts:ro
+      - ./serverless/build:/serverless:ro
 
 volumes:
   dados-0:
