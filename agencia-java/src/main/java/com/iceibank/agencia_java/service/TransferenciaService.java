@@ -2,123 +2,111 @@ package com.iceibank.agencia_java.service;
 
 import com.iceibank.agencia_java.config.AgenciaConfig;
 import com.iceibank.agencia_java.config.AgenciaEstado;
-import com.iceibank.agencia_java.config.MensageriaConfig;
 import com.iceibank.agencia_java.model.ContaModel;
-import com.iceibank.agencia_java.model.MensagemCredito;
 import com.iceibank.agencia_java.model.ResultadoTransferencia;
-import org.springframework.amqp.AmqpException;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import com.iceibank.agencia_java.security.AutenticacaoInternaFilter;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
-import java.io.IOException;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @Service
 public class TransferenciaService {
 
+    private static final int TIMEOUT_ENCAMINHAMENTO_MS = 15000;
+
     private final AgenciaConfig agenciaConfig;
     private final AgenciaEstado estado;
-    private final RabbitTemplate rabbitTemplate;
+    private final BullyService bully;
+    private final CoordenadorService coordenador;
     private final AlertaSaldoBaixo alertaSaldoBaixo;
+    private final RestClient restClient;
 
-    public TransferenciaService(AgenciaConfig agenciaConfig, AgenciaEstado estado,
-                                RabbitTemplate rabbitTemplate, AlertaSaldoBaixo alertaSaldoBaixo) {
+    public TransferenciaService(AgenciaConfig agenciaConfig, AgenciaEstado estado, BullyService bully,
+                                CoordenadorService coordenador, AlertaSaldoBaixo alertaSaldoBaixo) {
         this.agenciaConfig = agenciaConfig;
         this.estado = estado;
-        this.rabbitTemplate = rabbitTemplate;
+        this.bully = bully;
+        this.coordenador = coordenador;
         this.alertaSaldoBaixo = alertaSaldoBaixo;
-    }
 
-    private Map<String, Object> detalhesTransferencia(int idOrigem, int idDestino, double valor) {
-        Map<String, Object> detalhes = new HashMap<>();
-        detalhes.put("idOrigem", idOrigem);
-        detalhes.put("idDestino", idDestino);
-        detalhes.put("valor", valor);
-        return detalhes;
+        SimpleClientHttpRequestFactory fabrica = new SimpleClientHttpRequestFactory();
+        fabrica.setConnectTimeout(TIMEOUT_ENCAMINHAMENTO_MS);
+        fabrica.setReadTimeout(TIMEOUT_ENCAMINHAMENTO_MS);
+        this.restClient = RestClient.builder()
+                .requestFactory(fabrica)
+                .defaultHeader(AutenticacaoInternaFilter.CABECALHO, agenciaConfig.getTokenInterno())
+                .build();
     }
 
     private ResultadoTransferencia erro(int status, String mensagem) {
         return new ResultadoTransferencia(status, Map.of("erro", mensagem));
     }
 
-    public ResultadoTransferencia executar(int idOrigem, int idDestino, double valor) throws IOException {
+    public ResultadoTransferencia executar(int idOrigem, int idDestino, double valor) {
         if (valor <= 0) {
             return erro(400, "O valor da transferência deve ser maior que zero.");
         }
-
-        ContaModel contaOrigem = estado.getContas().get(idOrigem);
-
-        if (contaOrigem == null) {
-            return erro(404, "Conta de origem não encontrada nesta agência.");
+        if (idOrigem == idDestino) {
+            return erro(400, "Origem e destino devem ser diferentes.");
         }
 
-        int agenciaDestino = agenciaConfig.agenciaResponsavel(idDestino);
-
-        if (agenciaDestino == agenciaConfig.getIdAgencia()) {
-            ContaModel contaDestino = estado.getContas().get(idDestino);
-
-            if (contaDestino == null) {
-                return erro(404, "Conta de destino não encontrada.");
-            }
-
-            int[] vetorDebito;
-            int[] vetorCredito;
-            synchronized (estado) {
-                if (contaOrigem.getDisponivel() < valor) {
-                    return erro(422, "Saldo insuficiente.");
-                }
-                vetorDebito = estado.getRelogio().eventoLocal();
-                contaOrigem.setSaldo(contaOrigem.getSaldo() - valor);
-                vetorCredito = estado.getRelogio().eventoLocal();
-                contaDestino.setSaldo(contaDestino.getSaldo() + valor);
-                estado.salvar();
-            }
-            estado.getRegistro().registrar("TRANSFERENCIA_DEBITO", vetorDebito,
-                    detalhesTransferencia(idOrigem, idDestino, valor));
-            estado.getRegistro().registrar("TRANSFERENCIA_CREDITO", vetorCredito,
-                    detalhesTransferencia(idOrigem, idDestino, valor));
-
-            boolean saldoBaixo = alertaSaldoBaixo.verificar(contaOrigem);
-
-            return new ResultadoTransferencia(200, Map.of(
-                    "mensagem", "Transferência concluída (mesma agência).",
-                    "saldoBaixo", saldoBaixo));
+        Integer lider = bully.obterLiderAtual();
+        if (lider == null) {
+            return erro(503, "Sem líder eleito no momento. Tente novamente.");
         }
 
-        int[] vetorDebito;
-        synchronized (estado) {
-            if (contaOrigem.getDisponivel() < valor) {
-                return erro(422, "Saldo insuficiente.");
-            }
-            vetorDebito = estado.getRelogio().eventoLocal();
-            contaOrigem.setSaldo(contaOrigem.getSaldo() - valor);
-            estado.salvar();
+        ResultadoTransferencia resultado;
+        if (lider == agenciaConfig.getIdAgencia()) {
+            resultado = comStatus(coordenador.coordenar(idOrigem, idDestino, valor));
+        } else {
+            resultado = encaminharAoLider(lider, idOrigem, idDestino, valor);
         }
-        estado.getRegistro().registrar("TRANSFERENCIA_DEBITO", vetorDebito,
-                detalhesTransferencia(idOrigem, idDestino, valor));
+        return completarParaClientes(resultado, idOrigem);
+    }
 
-        int[] vetorEnvio = estado.getRelogio().aoEnviar();
-        MensagemCredito mensagem = new MensagemCredito(idDestino, valor, vetorEnvio, agenciaConfig.getIdAgencia());
+    public static ResultadoTransferencia comStatus(Map<String, Object> resumo) {
+        return new ResultadoTransferencia("COMMIT".equals(resumo.get("resultado")) ? 200 : 422, resumo);
+    }
 
+    @SuppressWarnings("unchecked")
+    private ResultadoTransferencia encaminharAoLider(int lider, int idOrigem, int idDestino, double valor) {
         try {
-            rabbitTemplate.convertAndSend(
-                    MensageriaConfig.EXCHANGE,
-                    MensageriaConfig.routingKeyCreditar(agenciaDestino),
-                    mensagem);
-        } catch (AmqpException erro) {
-            Map<String, Object> detalhesFalha = detalhesTransferencia(idOrigem, idDestino, valor);
-            detalhesFalha.put("erro", erro.getMessage());
-            estado.getRegistro().registrar("TRANSFERENCIA_FALHOU", estado.getRelogio().eventoLocal(), detalhesFalha);
-
-            return erro(502, "Falha ao publicar a mensagem no RabbitMQ. "
-                    + "Débito já aplicado - inconsistência conhecida (ver Sprint 4).");
+            ResponseEntity<Map> resposta = restClient.post()
+                    .uri(agenciaConfig.buscarAgencia(lider).getUrl() + "/2pc/coordenar")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("idOrigem", idOrigem, "idDestino", idDestino, "valor", valor))
+                    .retrieve()
+                    .onStatus(status -> true, (requisicao, respostaHttp) -> { })
+                    .toEntity(Map.class);
+            Map<String, Object> corpo = resposta.getBody() == null ? Map.of() : resposta.getBody();
+            return new ResultadoTransferencia(resposta.getStatusCode().value(), corpo);
+        } catch (RestClientException erro) {
+            return erro(503, "Coordenador indisponível. Nada foi aplicado; tente novamente.");
         }
+    }
 
-        boolean saldoBaixo = alertaSaldoBaixo.verificar(contaOrigem);
+    private ResultadoTransferencia completarParaClientes(ResultadoTransferencia resultado, int idOrigem) {
+        Map<String, Object> corpo = new LinkedHashMap<>(resultado.corpo());
+        Object decisao = corpo.get("resultado");
 
-        return new ResultadoTransferencia(200, Map.of(
-                "mensagem", "Transferência publicada para a agência de destino (entrega assíncrona).",
-                "saldoBaixo", saldoBaixo));
+        if ("COMMIT".equals(decisao)) {
+            ContaModel contaOrigem = estado.getContas().get(idOrigem);
+            corpo.put("mensagem", "Transferência concluída.");
+            corpo.put("saldoBaixo", contaOrigem != null && alertaSaldoBaixo.saldoEstaBaixo(contaOrigem));
+        } else if ("ABORT".equals(decisao) && !corpo.containsKey("erro")) {
+            Object motivos = corpo.get("motivos");
+            String texto = motivos instanceof List<?> lista && !lista.isEmpty()
+                    ? String.join(" ", lista.stream().map(String::valueOf).toList())
+                    : "Transferência não realizada.";
+            corpo.put("erro", texto);
+        }
+        return new ResultadoTransferencia(resultado.status(), corpo);
     }
 }

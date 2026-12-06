@@ -13,6 +13,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,14 +29,17 @@ public class ParticipanteService {
     private final AgenciaConfig agenciaConfig;
     private final AgenciaEstado estado;
     private final Falhas falhas;
+    private final AlertaSaldoBaixo alertaSaldoBaixo;
     private final RestClient restClient;
     private final Set<String> avisouBloqueio = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean resolvendo = new AtomicBoolean(false);
 
-    public ParticipanteService(AgenciaConfig agenciaConfig, AgenciaEstado estado, Falhas falhas) {
+    public ParticipanteService(AgenciaConfig agenciaConfig, AgenciaEstado estado, Falhas falhas,
+                               AlertaSaldoBaixo alertaSaldoBaixo) {
         this.agenciaConfig = agenciaConfig;
         this.estado = estado;
         this.falhas = falhas;
+        this.alertaSaldoBaixo = alertaSaldoBaixo;
 
         SimpleClientHttpRequestFactory fabrica = new SimpleClientHttpRequestFactory();
         fabrica.setConnectTimeout(TIMEOUT_MS);
@@ -92,6 +96,15 @@ public class ParticipanteService {
     }
 
     public Map<String, Object> decidir(String txId, String decisao, int[] vetorEnvio) {
+        List<ContaModel> debitadas = new ArrayList<>();
+        Map<String, Object> resultado = aplicarDecisao(txId, decisao, vetorEnvio, debitadas);
+        for (ContaModel conta : debitadas) {
+            alertaSaldoBaixo.verificar(conta);
+        }
+        return resultado;
+    }
+
+    private Map<String, Object> aplicarDecisao(String txId, String decisao, int[] vetorEnvio, List<ContaModel> debitadas) {
         synchronized (estado) {
             if (vetorEnvio != null) {
                 estado.getRelogio().aoReceber(vetorEnvio);
@@ -123,6 +136,7 @@ public class ParticipanteService {
                     if ("DEBITO".equals(tipo)) {
                         conta.setSaldo(conta.getSaldo() - valor);
                         conta.setReservado(conta.getReservado() - valor);
+                        debitadas.add(conta);
                     } else {
                         conta.setSaldo(conta.getSaldo() + valor);
                     }

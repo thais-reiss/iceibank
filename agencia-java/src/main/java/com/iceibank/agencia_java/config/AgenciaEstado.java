@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.iceibank.agencia_java.model.ContaModel;
+import com.iceibank.agencia_java.model.Coordenacao;
 import com.iceibank.agencia_java.model.Participacao;
 import com.iceibank.agencia_java.service.RegistroEventos;
 import com.iceibank.agencia_java.service.RelogioVetorial;
@@ -30,6 +31,7 @@ public class AgenciaEstado {
     private final RelogioVetorial relogio;
     private final Map<Integer, ContaModel> contas = new ConcurrentHashMap<>();
     private final Map<String, Participacao> participacoes = new ConcurrentHashMap<>();
+    private final Map<String, Coordenacao> coordenacoes = new ConcurrentHashMap<>();
     private final ObjectMapper mapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .addMixIn(ContaModel.class, ContaPersistida.class);
@@ -63,11 +65,19 @@ public class AgenciaEstado {
                 participacoes.put(participacao.chave(), participacao);
             }
         }
+        if (dados.coordenacoes() != null) {
+            for (Coordenacao coordenacao : dados.coordenacoes()) {
+                coordenacoes.put(coordenacao.getTxId(), coordenacao);
+            }
+        }
     }
 
     public synchronized void salvar() {
         try {
-            byte[] json = mapper.writeValueAsBytes(new Dados(new ArrayList<>(contas.values()), new ArrayList<>(participacoes.values())));
+            byte[] json = mapper.writeValueAsBytes(new Dados(
+                    new ArrayList<>(contas.values()),
+                    new ArrayList<>(participacoes.values()),
+                    new ArrayList<>(coordenacoes.values())));
             Path temporario = caminho.resolveSibling(caminho.getFileName() + ".tmp");
             try (FileChannel canal = FileChannel.open(temporario,
                     StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
@@ -99,7 +109,11 @@ public class AgenciaEstado {
         return participacoes;
     }
 
-    private record Dados(List<ContaModel> contas, List<Participacao> participacoes) {
+    public Map<String, Coordenacao> getCoordenacoes() {
+        return coordenacoes;
+    }
+
+    private record Dados(List<ContaModel> contas, List<Participacao> participacoes, List<Coordenacao> coordenacoes) {
     }
 
     private abstract static class ContaPersistida {
