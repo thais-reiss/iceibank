@@ -6,6 +6,8 @@
 
 **Vídeo - Sprint 3:** https://www.youtube.com/watch?v=fVllSdgMUBY 
 
+**Vídeo - Sprint 4:** https://www.youtube.com/watch?v=EmPvKZnrf8A
+
 ## Contexto
 
 O ICEIBank é um sistema bancário distribuído, composto por três agências que
